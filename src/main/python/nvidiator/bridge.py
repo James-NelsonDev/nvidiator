@@ -9,6 +9,8 @@ import json
 import os
 import sys
 
+from nvidiator import trace
+
 _ready = False
 
 
@@ -104,10 +106,14 @@ def describe(nodeJson: str, reason: str = "focus") -> str:
 	placeholder, position."""
 	from nvidiator import androidRoles, speechPort
 
+	trace.mark("BRG-IN", "describe", reason=reason, nodeBytes=len(nodeJson or ""))
 	n = json.loads(nodeJson)
 	props = androidRoles.propertiesForNode(n)
 	parts = speechPort.getPropertiesSpeech(_reason(reason), **props)
-	return " ".join(p for p in parts if p)
+	out = " ".join(p for p in parts if p)
+	trace.mark("BRG-OUT", "describe", role=getattr(props.get("role"), "name", "-"),
+		name=trace.text(props.get("name")), text=trace.text(out))
+	return out
 
 
 def describeFocus(nodeJson: str, enteredJson: str, exitedJson: str, reason: str = "focus") -> str:
@@ -126,7 +132,10 @@ def describeFocus(nodeJson: str, enteredJson: str, exitedJson: str, reason: str 
 		parts += speechPort.getControlFieldEnterSpeech(androidRoles.containerRoleText(c), count)
 		out.append(" ".join(parts))
 	out.append(describe(nodeJson, reason))
-	return ", ".join(p for p in out if p)
+	joined = ", ".join(p for p in out if p)
+	trace.mark("BRG-OUT", "describeFocus", entered=len(enteredJson or ""), exited=len(exitedJson or ""),
+		text=trace.text(joined))
+	return joined
 
 
 def roleInfo(nodeJson: str) -> str:
@@ -200,6 +209,7 @@ def filterSpeech(text: str) -> str:
 
 def speakCharacter(ch: str) -> str:
 	"""How NVDA speaks a single character, e.g. 'dot', 'cap A' or 'space'."""
+	trace.mark("BRG-IN", "speakCharacter", char=trace.text(ch, 12))
 	import characterProcessing
 	import languageHandler
 

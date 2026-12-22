@@ -24,6 +24,8 @@ import threading
 import ctypes
 import types
 
+from nvidiator import trace
+
 #: Folders that hold installed add-ons. Set by addonHandler.
 _roots: list = []
 #: add-on folder name -> set of dotted names of stand-ins it called
@@ -106,7 +108,9 @@ def _callerAddon(depth: int = 2):
 
 def unsupportedFor(addonName: str) -> list:
 	"""Dotted names of the stand-ins this add-on has called, for the Add-on Store."""
-	return sorted(_used.get(addonName, ()))
+	out = sorted(_used.get(addonName, ()))
+	trace.mark("COMPAT-REPORT", "store", addon=addonName, count=len(out), notes="; ".join(out))
+	return out
 
 
 def forget(addonName: str) -> None:
@@ -116,11 +120,16 @@ def forget(addonName: str) -> None:
 def _note(path: str) -> None:
 	addon = _callerAddon(3)
 	if not addon:
+		trace.mark("COMPAT-NOTE", "dropped", path=path, why="caller is not add-on code")
 		return
 	clean = path.replace("()", "").replace("[]", "")
 	notes = _used.setdefault(addon, set())
 	if clean not in notes and len(notes) < _MAX_NOTES:
 		notes.add(clean)
+		trace.mark("COMPAT-NOTE", "recorded", addon=addon, path=clean)
+	else:
+		trace.mark("COMPAT-NOTE", "skipped", addon=addon, path=clean,
+			why="already noted" if clean in notes else "limit %d reached" % _MAX_NOTES)
 		try:
 			from logHandler import log
 
@@ -186,6 +195,7 @@ class Stub:
 		pass
 
 	def __call__(self, *args, **kwargs):
+		trace.mark("COMPAT-STUB", "called", path=self._path)
 		_note(self._path)
 		return Stub(self._path + "()")
 
@@ -392,6 +402,7 @@ class _WinLib:
 		low = str(self._name).lower().replace(".dll", "")
 		if low == "user32":
 			if func in ("OpenClipboard", "CloseClipboard", "EmptyClipboard", "IsClipboardFormatAvailable", "GetClipboardData"):
+				trace.mark("COMPAT-SHIM", "served", lib=self._name, func=func, by="clipboard")
 				return getattr(_WinUser32(), func)
 		try:
 			from nvidiator import winApi
@@ -408,13 +419,16 @@ class _WinLib:
 			elif low == "powrprof":
 				real = winApi.powrprofFunction(func)
 			if real is not None:
+				trace.mark("COMPAT-SHIM", "served", lib=self._name, func=func, by="winApi")
 				return real
 		except Exception:
 			pass
 		if low == "user32":
 			v = getattr(_WinUser32(), func, None)
 			if v is not None:
+				trace.mark("COMPAT-SHIM", "served", lib=self._name, func=func, by="_WinUser32")
 				return v
+		trace.mark("COMPAT-MISS", "no-op", lib=self._name, func=func)
 		_note("ctypes.windll.%s.%s" % (self._name, func))
 
 		def _nothing(*args, **kwargs):
@@ -474,6 +488,7 @@ class _Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 		return None
 
 	def create_module(self, spec):
+		trace.mark("COMPAT-IMP", "lenient module", module=spec.name, addon=_callerAddon(2) or "-")
 		_note(spec.name)
 		return LenientModule(spec.name)
 

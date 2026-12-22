@@ -9,6 +9,8 @@
 
 import types
 
+from nvidiator import trace
+
 #: The NvidiatorService Java object, set by the service when it starts.
 _service = None
 
@@ -241,6 +243,7 @@ def toggleGame() -> None:
 
 
 def _speak(text, interrupt=False):
+	trace.mark("SPK-PY", "pySpeak", interrupt=interrupt, text=trace.text(text))
 	_svc().pySpeak(str(text), bool(interrupt))
 
 
